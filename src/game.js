@@ -24,6 +24,7 @@ const canvas = $('gl');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 const pmrem = new THREE.PMREMGenerator(renderer);
 const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 900000);
@@ -628,19 +629,22 @@ function placeCamera(dt, snap) {
     camera.fov = 78; camera.near = 0.05;
   } else if (G.cam === 'flyby') {
     // a fixed camera planted ahead of and beside the flight path; the jet roars past, then a new spot is chosen.
-    // The lens zooms to keep the jet a constant size in frame (long telephoto from far away, wide as it passes).
-    const fb = G.flyby, v = fm.vel.lengthSq() > 1 ? fm.vel.clone() : f.clone();
-    const passed = fb && (p.clone().sub(fb.p).dot(v) > 0 && p.distanceTo(fb.p) > L * 14);
-    if (!fb || snap || passed || fb.p.distanceTo(p) > 3500) {
-      const side = new THREE.Vector3().crossVectors(v, new THREE.Vector3(0, 1, 0)).normalize();
-      const q = p.clone().addScaledVector(v, 2.6 + Math.random() * 1.6)
-        .addScaledVector(side, (Math.random() < 0.5 ? -1 : 1) * (L * 1.5 + Math.random() * L * 4))
-        .add(new THREE.Vector3(0, (Math.random() - 0.35) * L * 2.5, 0));
-      q.y = Math.max(q.y, G.world.ground(q.x, q.z) + 3);
+    // Distances are metres along the flight direction so the jet stays readable; FOV never collapses to a horizon-only telephoto.
+    const fb = G.flyby, vel = fm.vel.lengthSq() > 1 ? fm.vel : f;
+    const dir = vel.clone().normalize();
+    const dist = fb ? fb.p.distanceTo(p) : 0;
+    const passed = fb && (p.clone().sub(fb.p).dot(dir) > 0 && dist > L * 8);
+    if (!fb || snap || passed || dist > 720) {
+      const side = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0));
+      if (side.lengthSq() < 1e-6) side.set(1, 0, 0); else side.normalize();
+      const q = p.clone().addScaledVector(dir, 150 + Math.random() * 90)
+        .addScaledVector(side, (Math.random() < 0.5 ? -1 : 1) * (16 + Math.random() * 26))
+        .add(new THREE.Vector3(0, 8 + Math.random() * 10, 0));
+      q.y = Math.max(q.y, G.world.ground(q.x, q.z) + 4);
       G.flyby = { p: q };
     }
     camera.position.copy(G.flyby.p); camera.up.set(0, 1, 0); camera.lookAt(p);
-    camera.fov = clamp(2 * Math.atan(L * 1.4 / Math.max(G.flyby.p.distanceTo(p), 1)) * R2D, 9, 65); camera.near = 0.5;
+    camera.fov = clamp(2 * Math.atan(L * 2.5 / Math.max(G.flyby.p.distanceTo(p), 1)) * R2D, 24, 56); camera.near = 0.4;
   } else {
     const a = G.t * 0.15 + ctl.lookYaw * 2;
     camera.position.set(p.x + Math.sin(a) * L * 2.4, p.y + L * 0.5 + ctl.lookPitch * L * 2, p.z + Math.cos(a) * L * 2.4);
